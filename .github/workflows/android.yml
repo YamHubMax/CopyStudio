@@ -1,0 +1,71 @@
+
+name: Build RuForma Studio APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Download repository
+        uses: actions/checkout@v4
+
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Rust
+        run: |
+          rustup update stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+
+      - name: Install Android SDK
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.2.12479018"
+
+      - name: Extract and compile APK
+        run: |
+          set -e
+          mkdir extracted
+
+          ZIP=$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)
+          test -n "$ZIP" || {
+            echo "Project ZIP not found!"
+            exit 1
+          }
+
+          unzip -q "$ZIP" -d extracted
+          PROJECT=$(find extracted -mindepth 1 -maxdepth 1 -type d | head -n 1)
+
+          cd "$PROJECT"
+
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          export NDK="$ANDROID_HOME/ndk/27.2.12479018"
+
+          ABIS="arm64-v8a armeabi-v7a" bash android/build.sh
+
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp target/real.apk "$GITHUB_WORKSPACE/out/RuForma-Studio.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RuForma-Studio-APK
+          path: out/RuForma-Studio.apk
+          if-no-files-found: error
